@@ -5,8 +5,8 @@ export const audioTrack = () => media.local.getAudioTracks()[0] || null;
 export const cameraTrack = () => media.local.getVideoTracks()[0] || null;
 export const videoTrack = () => media.screen || cameraTrack();
 
-export async function openDevices() {
-  for (const constraints of [{ audio: true, video: true }, { audio: true }, { video: true }]) {
+export async function openDevices({ audioOnly = false } = {}) {
+  for (const constraints of audioOnly ? [{ audio: true }] : [{ audio: true, video: true }, { audio: true }, { video: true }]) {
     try { media.local = await navigator.mediaDevices.getUserMedia(constraints); return; } catch {}
   }
 }

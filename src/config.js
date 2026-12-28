@@ -1,5 +1,9 @@
 export const RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net'];
 
+// Private-room audio is about 4 events a second per speaker. In tests primal took
+// that rate, nos.lol rate-limited it and damus banned it.
+export const AUDIO_RELAYS = ['wss://relay.primal.net'];
+
 // Add TURN servers here so peers behind strict NATs can connect.
 export const ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] };
 

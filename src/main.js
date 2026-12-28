@@ -1,11 +1,12 @@
 // App wiring: lobby, room, controls and incoming messages.
-import { HELLO_INTERVAL, QUIET_TIMEOUT, PEER_TIMEOUT } from './config.js';
-import { me, roomId, send, seal, publishNow, trackRelays, subscribe } from './signaling.js';
+import { AUDIO_RELAYS, HELLO_INTERVAL, QUIET_TIMEOUT, PEER_TIMEOUT } from './config.js';
+import { PRIVATE, openPrivateRoom, me, roomId, send, seal, publishNow, trackRelays, subscribe } from './signaling.js';
 import { media, audioTrack, cameraTrack, videoTrack, openDevices, replaceDevice, stopAll } from './media.js';
 import { peers, maybeOffer, answer, accept, replaceTrack } from './peers.js';
 import { $, mountIcons, toast, float, layout, renderTile, setTileStream, removeTile } from './ui.js';
 import { toggleCaptions, showCaption, setCaptionLanguage } from './features/captions.js';
 import { startRecording, stopRecording, isRecording } from './features/recorder.js';
+import { supported as voiceSupported, startVoice } from './features/relay-audio.js';
 
 const state = { name: '', mic: true, cam: true, hand: false, screen: false };
 const chatLog = [];
@@ -20,6 +21,7 @@ sessionStorage.removeItem('client');
 let goodbye = null;
 const prepareGoodbye = async () => { trackRelays(); goodbye = await seal({ type: 'bye' }); };
 let joined = false, panel = null, captionSent = 0;
+let voice = null; // private mode only
 
 const selfStream = () => new MediaStream(videoTrack() ? [videoTrack()] : []);
 const onTrack = peer => setTileStream(peer.id, peer.stream);
@@ -77,6 +79,7 @@ function drop(id) {
   const peer = peers.get(id);
   if (!peer) return;
   peer.pc?.close();
+  voice?.drop(id);
   peers.delete(id);
   removeTile(id);
   renderPanel();
@@ -89,7 +92,7 @@ function receive(id, message) {
   if (message.type === 'bye') { gone.add(id); return drop(id); }
   let peer = peers.get(id);
   if (!peer) {
-    peer = { id, stream: new MediaStream(), state: { name: 'Guest' }, seen: Date.now() };
+    peer = { id, stream: voice ? voice.streamFor(id) : new MediaStream(), state: { name: 'Guest' }, seen: Date.now() };
     peers.set(id, peer);
     renderTile(id, peer.state, { stream: peer.stream });
     renderPanel();
@@ -106,10 +109,12 @@ function receive(id, message) {
       if (!peer.announced) { peer.announced = true; toast(`${peer.state.name} joined`); }
       renderTile(id, peer.state);
       renderPanel();
-      maybeOffer(peer, onTrack);
+      // Never open a direct connection in a private room: it would expose IPs.
+      if (!PRIVATE) maybeOffer(peer, onTrack);
       break;
-    case 'offer': answer(peer, message.sdp, onTrack); break;
-    case 'answer': accept(peer, message.sdp); break;
+    case 'offer': if (!PRIVATE) answer(peer, message.sdp, onTrack); break;
+    case 'answer': if (!PRIVATE) accept(peer, message.sdp); break;
+    case 'audio': voice?.play(id, message); break;
     case 'chat': addChat(name, message.text); break;
     case 'react': float(`${message.emoji} ${name}`); break;
     case 'caption': showCaption(name, message.text); break;
@@ -197,12 +202,20 @@ async function openSettings() {
 async function switchDevice(kind, deviceId) {
   const track = await replaceDevice(kind, deviceId);
   track.enabled = state[kind === 'audio' ? 'mic' : 'cam'];
-  if (kind === 'audio') replaceTrack('audio', track);
+  if (kind === 'audio') { replaceTrack('audio', track); voice?.setTrack(track); }
   else if (!media.screen) updateVideo();
 }
 
-function join() {
-  if (joined) return;
+let joining = false;
+async function join() {
+  if (joined || joining) return;
+  if (PRIVATE) {
+    if (!voiceSupported()) return toast('Private rooms need a recent Chrome, Edge or Firefox');
+    joining = true;
+    try { voice = await startVoice(audioTrack(), chunk => { if (state.mic) send({ type: 'audio', ...chunk }, AUDIO_RELAYS); }); }
+    catch (e) { console.warn(e); return toast('Could not start audio'); }
+    finally { joining = false; }
+  }
   state.name = $('name').value.trim() || 'Guest ' + me.slice(0, 4);
   localStorage.name = $('name').value.trim();
   joined = true;
@@ -228,6 +241,7 @@ function leave() {
   send({ type: 'bye' });
   joined = false;
   for (const p of peers.values()) p.pc?.close();
+  voice?.stop();
   stopAll();
   setTimeout(() => {
     const screen = document.createElement('div');
@@ -239,6 +253,12 @@ function leave() {
 }
 
 mountIcons();
+if (PRIVATE) {
+  document.body.classList.add('private');
+  $('privatenote').textContent = 'Private room: audio only. Others can’t see your IP address; the relays can.';
+  $('newprivate').hidden = true;
+}
+$('newprivate').onclick = openPrivateRoom;
 $('code').textContent = roomId.slice(0, 4) + '-' + roomId.slice(4, 8);
 const tick = () => $('clock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 tick();
@@ -296,9 +316,9 @@ addEventListener('pagehide', () => {
 // A page restored from the back/forward cache has already said goodbye.
 addEventListener('pageshow', e => e.persisted && location.reload());
 
-await openDevices();
+await openDevices({ audioOnly: PRIVATE });
 state.mic = !!audioTrack();
 state.cam = !!cameraTrack();
 $('preview').srcObject = media.local;
-if (joined) { replaceTrack('audio', audioTrack()); updateVideo(); }
+if (joined) { replaceTrack('audio', audioTrack()); voice?.setTrack(audioTrack()); updateVideo(); }
 paint();
