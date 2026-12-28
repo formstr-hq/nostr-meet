@@ -8,6 +8,7 @@ Video meetings in the browser with no accounts and no backend. Nostr relays conn
 
 - Lobby with camera and microphone preview
 - Video, audio, screen sharing and device switching
+- Private rooms (experimental): audio only, sent through the relays so participants never see each other's IP addresses
 - Encrypted chat, emoji reactions, raise hand, people list
 - Click a tile to pin it, double-click for picture-in-picture
 - Live captions (Chrome and Edge) in Hinglish, English or Hindi
@@ -35,6 +36,12 @@ vercel --prod
 3. Each tab makes a throwaway Nostr key and publishes encrypted ephemeral events (kind `25050`): presence, offers, answers, chat, reactions and captions.
 4. Every pair of participants opens a direct WebRTC connection.
 
+## Private rooms
+
+Choose **New private room** on the join page. The link starts with `#p-`, so everyone who opens it gets the same mode. No WebRTC connection is made. Each browser encodes its microphone with Opus (WebCodecs), encrypts about 250 ms at a time and publishes it to the relays. Silence isn't sent.
+
+This hides your IP address from other participants, not from the relays (use a VPN or Tor for that). There is no video or screen sharing, and delay is higher than in a normal room (about 0.8 s with two tabs on one machine). Audio goes through `relay.primal.net` only (`AUDIO_RELAYS` in `src/config.js`), because the other default relays limit that message rate. For serious use, run your own relay.
+
 ## Project structure
 
 ```
@@ -50,6 +57,8 @@ src/
   styles.css
   features/
     captions.js
+    relay-audio.js      private-room voice over relays
+    tap-worklet.js
     romanize.js
     recorder.js
 ```
@@ -59,7 +68,7 @@ src/
 - **No TURN server.** Some strict or mobile networks can't connect. Add one in `src/config.js`.
 - **Mesh topology.** Best with up to about 6 people.
 - **Anyone with the link can join.** There are no host controls or waiting room.
-- Relays can't read messages, but can see metadata such as your IP and timing. Participants can see each other's IP addresses.
+- Relays can't read messages, but can see metadata such as your IP and timing. In normal rooms, participants can see each other's IP addresses.
 - Captions use the browser's speech service, which may send audio to the browser vendor.
 - Dependencies (`nostr-tools`) load from `esm.sh` at runtime.
 

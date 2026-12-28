@@ -5,8 +5,12 @@ import { RELAYS, EVENT_KIND } from './config.js';
 
 // The room secret lives in the URL fragment, which is never sent to a server.
 // replaceState adds the secret without firing hashchange, which would reload the page.
-if (location.hash.length < 10) history.replaceState(null, '', '#' + crypto.randomUUID().replaceAll('-', ''));
+const newSecret = () => crypto.randomUUID().replaceAll('-', '');
+if (location.hash.length < 10) history.replaceState(null, '', '#' + newSecret());
 const secret = location.hash.slice(1);
+// The mode is part of the link, so everyone in a room uses the same one.
+export const PRIVATE = secret.startsWith('p-');
+export const openPrivateRoom = () => { location.hash = 'p-' + newSecret(); };
 window.addEventListener('hashchange', () => location.reload());
 
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -27,8 +31,8 @@ export async function seal(message) {
   return finalizeEvent({ kind: EVENT_KIND, created_at: Math.floor(Date.now() / 1000), tags: [['t', roomId]], content: btoa(bin) }, sk);
 }
 
-export const publish = event => pool.publish(RELAYS, event).forEach(p => p.catch(() => {}));
-export const send = async message => publish(await seal(message));
+export const publish = (event, relays = RELAYS) => pool.publish(relays, event).forEach(p => p.catch(() => {}));
+export const send = async (message, relays) => publish(await seal(message), relays);
 
 // A closing page gets no time for the pool's promises, so write to open sockets directly.
 const open = new Set();

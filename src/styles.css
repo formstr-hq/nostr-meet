@@ -37,6 +37,10 @@ h2 { font-size: 14px; font-weight: 600; }
 .join-card { display: flex; flex-direction: column; gap: 10px; }
 .join-card p { color: var(--muted); margin: -6px 0 8px; }
 
+/* private rooms have no video */
+.private :is(#lcam, #cam, #share) { display: none; }
+.private #more label:has(#selcam) { display: none; }
+
 /* room */
 #room { height: 100%; display: flex; flex-direction: column; }
 #stage { flex: 1; display: flex; min-height: 0; }
