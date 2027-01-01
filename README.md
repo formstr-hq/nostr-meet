@@ -10,6 +10,7 @@ Video meetings in the browser with no accounts and no backend. Nostr relays conn
 - Video, audio, screen sharing and device switching
 - Encrypted chat, emoji reactions, raise hand, people list
 - Click a tile to pin it, double-click for picture-in-picture
+- A warning on the tile of anyone you can't connect to, and a tap-to-hear button if the browser blocks sound
 - Live captions (Chrome and Edge) in Hinglish, English or Hindi
 - Local recording, downloaded to your device
 - Shortcuts: `Ctrl/Cmd+D` microphone, `Ctrl/Cmd+E` camera

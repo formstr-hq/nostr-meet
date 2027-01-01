@@ -2,8 +2,8 @@
 import { HELLO_INTERVAL, QUIET_TIMEOUT, PEER_TIMEOUT } from './config.js';
 import { me, roomId, send, seal, publishNow, trackRelays, subscribe } from './signaling.js';
 import { media, audioTrack, cameraTrack, videoTrack, openDevices, replaceDevice, stopAll } from './media.js';
-import { peers, maybeOffer, answer, accept, replaceTrack } from './peers.js';
-import { $, mountIcons, toast, float, layout, renderTile, setTileStream, removeTile } from './ui.js';
+import { peers, maybeOffer, answer, accept, replaceTrack, unreachable } from './peers.js';
+import { $, mountIcons, toast, float, layout, renderTile, setTileStream, setTileWarning, removeTile, resumePlayback } from './ui.js';
 import { toggleCaptions, showCaption, setCaptionLanguage } from './features/captions.js';
 import { startRecording, stopRecording, isRecording } from './features/recorder.js';
 
@@ -22,7 +22,12 @@ const prepareGoodbye = async () => { trackRelays(); goodbye = await seal({ type:
 let joined = false, panel = null, captionSent = 0;
 
 const selfStream = () => new MediaStream(videoTrack() ? [videoTrack()] : []);
-const onTrack = peer => setTileStream(peer.id, peer.stream);
+const checkLink = peer => setTileWarning(peer.id, unreachable(peer));
+// Called when a track arrives and when the connection state changes.
+const onTrack = peer => {
+  setTileStream(peer.id, peer.stream);
+  checkLink(peer);
+};
 const hello = () => joined && send({ type: 'hello', state, client });
 
 // ---------- rendering ----------
@@ -89,7 +94,7 @@ function receive(id, message) {
   if (message.type === 'bye') { gone.add(id); return drop(id); }
   let peer = peers.get(id);
   if (!peer) {
-    peer = { id, stream: new MediaStream(), state: { name: 'Guest' }, seen: Date.now() };
+    peer = { id, stream: new MediaStream(), state: { name: 'Guest' }, seen: Date.now(), linkedAt: Date.now() };
     peers.set(id, peer);
     renderTile(id, peer.state, { stream: peer.stream });
     renderPanel();
@@ -219,6 +224,7 @@ function join() {
     for (const p of [...peers.values()]) {
       const quiet = Date.now() - p.seen;
       if (quiet > PEER_TIMEOUT || (quiet > QUIET_TIMEOUT && p.pc?.connectionState !== 'connected')) drop(p.id);
+      else checkLink(p);
     }
   }, HELLO_INTERVAL);
 }
@@ -279,6 +285,7 @@ $('chatform').onsubmit = e => {
 };
 $('invite').onclick = $('lcopy').onclick = copyLink;
 $('leave').onclick = leave;
+$('hear').onclick = resumePlayback;
 $('join').onclick = join;
 $('name').value ||= localStorage.name || '';
 // Braces matter: returning false from an on* handler cancels the keystroke.

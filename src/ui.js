@@ -70,7 +70,11 @@ export function renderTile(id, state, { self = false, stream } = {}) {
     avatar.className = 'av';
     const label = document.createElement('div');
     label.className = 'label';
-    tile.append(video, avatar, label);
+    const warning = document.createElement('div');
+    warning.className = 'warning';
+    warning.textContent = 'Can’t connect. Retrying…';
+    warning.hidden = true;
+    tile.append(video, avatar, label, warning);
     tile.onclick = () => { pinned = pinned === id ? null : id; layout(); };
     tile.ondblclick = () => video.requestPictureInPicture?.().catch(() => {});
     $('grid').append(tile);
@@ -91,8 +95,23 @@ export function renderTile(id, state, { self = false, stream } = {}) {
 export function setTileStream(id, stream) {
   const video = $('t' + id)?.querySelector('video');
   if (!video) return;
-  video.srcObject = stream;
-  video.play().catch(() => {});
+  if (video.srcObject !== stream) video.srcObject = stream;
+  play(video);
+}
+
+// Some browsers refuse to play sound until the person taps the page.
+function play(video) {
+  video.play().catch(e => { if (e.name === 'NotAllowedError' && !video.muted) $('hear').hidden = false; });
+}
+
+export function resumePlayback() {
+  $('hear').hidden = true;
+  document.querySelectorAll('#grid video').forEach(play);
+}
+
+export function setTileWarning(id, on) {
+  const warning = $('t' + id)?.querySelector('.warning');
+  if (warning) warning.hidden = !on;
 }
 
 export function removeTile(id) {
