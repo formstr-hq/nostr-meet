@@ -22,6 +22,10 @@ No build step. Serve the folder over `localhost` (camera access needs `localhost
 npm run dev
 ```
 
+## iroh test build (this branch)
+
+Audio and video go over [iroh](https://iroh.computer) instead of WebRTC, through n0's public relay. Nostr still handles presence, chat and address exchange. The relay is rate-limited, so video is small (320 px, up to 12 fps) and slows down under load. The Rust wrapper is in `iroh/`; its build is committed in `src/vendor/iroh/`.
+
 ## Deploy
 
 ```sh

@@ -2,7 +2,7 @@
 import { HELLO_INTERVAL, QUIET_TIMEOUT, PEER_TIMEOUT } from './config.js';
 import { me, roomId, send, seal, publishNow, trackRelays, subscribe } from './signaling.js';
 import { media, audioTrack, cameraTrack, videoTrack, openDevices, replaceDevice, stopAll } from './media.js';
-import { peers, maybeOffer, answer, accept, replaceTrack } from './peers.js';
+import { peers, address, supported, start as startTransport, stop as stopTransport, setMic, maybeConnect, closeLink } from './peers.js';
 import { $, mountIcons, toast, float, layout, renderTile, setTileStream, removeTile } from './ui.js';
 import { toggleCaptions, showCaption, setCaptionLanguage } from './features/captions.js';
 import { startRecording, stopRecording, isRecording } from './features/recorder.js';
@@ -22,8 +22,8 @@ const prepareGoodbye = async () => { trackRelays(); goodbye = await seal({ type:
 let joined = false, panel = null, captionSent = 0;
 
 const selfStream = () => new MediaStream(videoTrack() ? [videoTrack()] : []);
-const onTrack = peer => setTileStream(peer.id, peer.stream);
-const hello = () => joined && send({ type: 'hello', state, client });
+const onConnected = peer => setTileStream(peer.id, peer.stream);
+const hello = () => joined && send({ type: 'hello', state, client, iroh: address() });
 
 // ---------- rendering ----------
 function paint() {
@@ -76,7 +76,7 @@ function addChat(name, text) {
 function drop(id) {
   const peer = peers.get(id);
   if (!peer) return;
-  peer.pc?.close();
+  closeLink(peer);
   peers.delete(id);
   removeTile(id);
   renderPanel();
@@ -101,15 +101,14 @@ function receive(id, message) {
     case 'hello':
       peer.state = message.state;
       peer.client = message.client;
+      peer.addr = message.iroh;
       for (const other of [...peers.values()])
         if (other !== peer && peer.client && other.client === peer.client) { gone.add(other.id); peer.announced = true; drop(other.id); }
       if (!peer.announced) { peer.announced = true; toast(`${peer.state.name} joined`); }
       renderTile(id, peer.state);
       renderPanel();
-      maybeOffer(peer, onTrack);
+      maybeConnect(peer);
       break;
-    case 'offer': answer(peer, message.sdp, onTrack); break;
-    case 'answer': accept(peer, message.sdp); break;
     case 'chat': addChat(name, message.text); break;
     case 'react': float(`${message.emoji} ${name}`); break;
     case 'caption': showCaption(name, message.text); break;
@@ -128,7 +127,6 @@ function toggle(kind) {
 
 function updateVideo() {
   setTileStream(me, selfStream());
-  replaceTrack('video', videoTrack());
   paint();
   hello();
 }
@@ -197,12 +195,23 @@ async function openSettings() {
 async function switchDevice(kind, deviceId) {
   const track = await replaceDevice(kind, deviceId);
   track.enabled = state[kind === 'audio' ? 'mic' : 'cam'];
-  if (kind === 'audio') replaceTrack('audio', track);
+  if (kind === 'audio') setMic(track);
   else if (!media.screen) updateVideo();
 }
 
-function join() {
-  if (joined) return;
+let joining = false;
+async function join() {
+  if (joined || joining) return;
+  if (!supported()) return toast('This test build needs a recent Chrome or Edge');
+  joining = true;
+  $('join').textContent = 'Connecting…';
+  try {
+    await startTransport({ micOn: () => state.mic, camOn: () => state.cam, screenOn: () => state.screen, connected: onConnected });
+  } catch (e) {
+    console.warn(e);
+    $('join').textContent = 'Join meeting';
+    return toast('Could not reach the iroh relay. Try again.');
+  } finally { joining = false; }
   state.name = $('name').value.trim() || 'Guest ' + me.slice(0, 4);
   localStorage.name = $('name').value.trim();
   joined = true;
@@ -218,7 +227,7 @@ function join() {
     prepareGoodbye(); // relays reject stale ephemeral events
     for (const p of [...peers.values()]) {
       const quiet = Date.now() - p.seen;
-      if (quiet > PEER_TIMEOUT || (quiet > QUIET_TIMEOUT && p.pc?.connectionState !== 'connected')) drop(p.id);
+      if (quiet > PEER_TIMEOUT || (quiet > QUIET_TIMEOUT && !p.link)) drop(p.id);
     }
   }, HELLO_INTERVAL);
 }
@@ -227,7 +236,7 @@ function leave() {
   stopRecording();
   send({ type: 'bye' });
   joined = false;
-  for (const p of peers.values()) p.pc?.close();
+  stopTransport();
   stopAll();
   setTimeout(() => {
     const screen = document.createElement('div');
@@ -300,5 +309,5 @@ await openDevices();
 state.mic = !!audioTrack();
 state.cam = !!cameraTrack();
 $('preview').srcObject = media.local;
-if (joined) { replaceTrack('audio', audioTrack()); updateVideo(); }
+if (joined) { setMic(audioTrack()); updateVideo(); }
 paint();
