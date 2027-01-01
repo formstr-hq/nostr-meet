@@ -1,10 +1,16 @@
 // WebRTC full mesh. Each pair exchanges one offer and one answer;
 // mute, camera and screen share then only need replaceTrack.
-import { ICE, OFFER_RETRY } from './config.js';
+import { ICE, OFFER_RETRY, CONNECT_WARNING } from './config.js';
 import { me, send } from './signaling.js';
 import { audioTrack, videoTrack } from './media.js';
 
 export const peers = new Map();
+
+// A peer is unreachable once a connection fails, or none has worked for a while.
+export function unreachable(peer) {
+  if (peer.pc?.connectionState === 'connected') { peer.linkedAt = Date.now(); peer.failed = false; }
+  return peer.failed || Date.now() - peer.linkedAt > CONNECT_WARNING;
+}
 
 function newConnection(peer, onTrack) {
   peer.pc?.close();
@@ -12,7 +18,9 @@ function newConnection(peer, onTrack) {
   const pc = peer.pc = new RTCPeerConnection(ICE);
   pc.ontrack = e => { peer.stream.addTrack(e.track); onTrack(peer); };
   pc.onconnectionstatechange = () => {
-    if (pc.connectionState === 'failed') { pc.close(); if (peer.pc === pc) peer.pc = null; }
+    if (peer.pc !== pc) return;
+    if (pc.connectionState === 'failed') { peer.failed = true; pc.close(); peer.pc = null; }
+    onTrack(peer);
   };
   return pc;
 }

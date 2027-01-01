@@ -7,4 +7,5 @@ export const EVENT_KIND = 25050; // ephemeral range: relays forward but don't st
 export const HELLO_INTERVAL = 4000;
 export const OFFER_RETRY = 8000;
 export const QUIET_TIMEOUT = 12000; // silent and not connected
+export const CONNECT_WARNING = 15000; // no direct connection for this long shows on the tile
 export const PEER_TIMEOUT = 30000; // silent, even if the connection still looks alive
